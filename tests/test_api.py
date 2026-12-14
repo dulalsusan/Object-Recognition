@@ -20,6 +20,11 @@ class FakeDetector:
         ]
 
 
+class FailingDetector:
+    def detect(self, image: np.ndarray) -> list[Detection]:
+        raise RuntimeError("Model is unable to process")
+
+
 def encoded_png() -> bytes:
     image = np.zeros((32, 48, 3), dtype=np.uint8)
     success, buffer = cv2.imencode(".png", image)
@@ -53,6 +58,18 @@ def test_rejects_non_image_upload() -> None:
             )
 
     assert response.status_code == 415
+
+
+def test_detect_reports_model_failure() -> None:
+    with patch("app.main.ObjectDetector", return_value=FailingDetector()):
+        with TestClient(app) as client:
+            response = client.post(
+                "/api/v1/detect",
+                files={"file": ("sample.png", BytesIO(encoded_png()), "image/png")},
+            )
+
+    assert response.status_code == 500
+    assert response.json() == {"detail": "Object detection failed."}
 
 
 def test_health_reports_model_state() -> None:
